@@ -41,7 +41,7 @@ function GeneratePage() {
   const [sourcePages, setSourcePages] = useState<SourcePage[]>([]);
   const [language, setLanguage] = useState<Language>("en");
   const [questionCount, setQuestionCount] = useState(10);
-  const [marksPerQuestion, setMarksPerQuestion] = useState<number[]>(Array(10).fill(5));
+  const [marksPerQuestion, setMarksPerQuestion] = useState<number[]>(Array(10).fill(1));
   const [bloom, setBloom] = useState<BloomLevel[]>(["remember", "understand", "apply", "analyze"]);
   const [types, setTypes] = useState<QuestionType[]>(["mcq", "fill", "descriptive"]);
   const [easy, setEasy] = useState(40);
@@ -56,7 +56,7 @@ function GeneratePage() {
   function changeQuestionCount(rawValue: string) {
     const nextCount = Math.max(1, Math.min(50, Number.parseInt(rawValue, 10) || 1));
     setQuestionCount(nextCount);
-    setMarksPerQuestion((current) => Array.from({ length: nextCount }, (_, index) => current[index] ?? 5));
+    setMarksPerQuestion((current) => Array.from({ length: nextCount }, (_, index) => current[index] ?? 1));
   }
 
   async function onFile(f: File) {
@@ -205,7 +205,7 @@ function GeneratePage() {
 
             <div className="mt-5">
               <div className="mb-2 flex items-center justify-between gap-3">
-                <Label>Marks per question</Label>
+                <Label>Marks per question (starts at 1; adjust descriptive marks as needed)</Label>
                 <span className="text-sm font-medium text-primary">Total: {totalMarks} marks</span>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

@@ -1,6 +1,9 @@
 import unittest
 
-from app.assessment import allocate_marks, analyze_paper, evidence_status, source_reference
+from app.assessment import (
+    allocate_marks, analyze_paper, assess_question_quality,
+    evidence_status, source_reference,
+)
 from app.schemas import DifficultyMix, GeneratedQuestion, PaperConfig, SourcePage
 from app.nlp import human_style_fallback
 
@@ -23,6 +26,7 @@ class AssessmentTests(unittest.TestCase):
     def test_coverage_identifies_missing_topics_and_percentage(self):
         config = PaperConfig(
             totalMarks=2,
+            questionCount=1,
             bloomLevels=["remember"],
             types=["mcq"],
             difficultyMix=DifficultyMix(easy=100, medium=0, hard=0),
@@ -59,14 +63,14 @@ class AssessmentTests(unittest.TestCase):
     def test_teacher_style_fallback_does_not_start_with_bloom_command(self):
         stem = human_style_fallback("NIST", "NIST is a widely recognized reference model.", "apply", "descriptive")
 
-        self.assertIn("A team is choosing a reference model", stem)
-        self.assertIn("NIST is a widely recognized reference model", stem)
+        self.assertIn("practical situation", stem)
+        self.assertIn("Identify the relevant steps", stem)
         self.assertNotIn("Apply the concept", stem)
 
     def test_teacher_style_mcq_fallback_blanks_the_supported_answer(self):
         stem = human_style_fallback("NIST", "NIST is the reference model used by the team.", "remember", "mcq")
 
-        self.assertEqual(stem, 'Complete the statement using the source: “_____ is the reference model used by the team.”')
+        self.assertEqual(stem, 'Complete the source-based statement: “_____ is the reference model used by the team.”')
 
     def test_source_verification_flags_missing_evidence(self):
         item = question("q1", "Photosynthesis")
@@ -91,6 +95,20 @@ class AssessmentTests(unittest.TestCase):
 
         self.assertEqual(reference, "Biology.pdf · PDF page 3")
 
+    def test_source_reference_collects_multiple_grounded_pdf_pages(self):
+        evidence = (
+            "Photosynthesis captures light energy. "
+            "Chlorophyll absorbs light for the process."
+        )
+        pages = [
+            SourcePage(page=2, text="Photosynthesis captures light energy."),
+            SourcePage(page=4, text="Chlorophyll absorbs light for the process."),
+        ]
+
+        reference = source_reference(evidence, evidence, "Biology.pdf", pages)
+
+        self.assertEqual(reference, "Biology.pdf · PDF pages 2, 4")
+
     def test_source_reference_identifies_nearby_section_heading(self):
         source = "Unit 2: Plant Biology\n\nPhotosynthesis converts light energy into chemical energy."
         evidence = "Photosynthesis converts light energy into chemical energy."
@@ -111,6 +129,7 @@ class AssessmentTests(unittest.TestCase):
     def test_topic_overrepresentation_is_flagged(self):
         config = PaperConfig(
             totalMarks=3,
+            questionCount=3,
             bloomLevels=["remember"],
             types=["mcq"],
             difficultyMix=DifficultyMix(easy=100, medium=0, hard=0),
@@ -144,6 +163,7 @@ class AssessmentTests(unittest.TestCase):
     def test_blueprint_is_satisfied_when_requested_settings_match(self):
         config = PaperConfig(
             totalMarks=2,
+            questionCount=2,
             bloomLevels=["remember"],
             types=["mcq"],
             difficultyMix=DifficultyMix(easy=100, medium=0, hard=0),
@@ -152,6 +172,41 @@ class AssessmentTests(unittest.TestCase):
 
         self.assertTrue(report["blueprint"]["satisfied"])
         self.assertTrue(report["difficultyBalance"]["balanced"])
+
+
+    def test_ten_mark_recall_question_is_flagged(self):
+        item = GeneratedQuestion(
+            id="q10", type="descriptive", bloom="remember",
+            difficulty="hard", marks=10, question="What is NIST?",
+            answer="NIST is a standards organization.",
+        )
+        result = assess_question_quality(item)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertTrue(any("recall" in issue.lower() for issue in result["issues"]))
+
+    def test_ten_mark_analytical_descriptive_question_passes(self):
+        item = GeneratedQuestion(
+            id="q11", type="descriptive", bloom="analyze",
+            difficulty="hard", marks=10,
+            question=("Analyze the components of the NIST framework, compare their "
+                      "roles, and justify how their interaction supports the overall process."),
+            answer="Framework components and their roles.",
+        )
+        self.assertEqual(assess_question_quality(item)["status"], "pass")
+
+    def test_mcq_above_two_marks_is_flagged(self):
+        item = GeneratedQuestion(
+            id="q12", type="mcq", bloom="remember", difficulty="medium",
+            marks=5, question="Which option identifies the correct model?",
+            options=["A", "B", "C", "D"], answer="A",
+        )
+        result = assess_question_quality(item)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertTrue(any("MCQ" in issue for issue in result["issues"]))
+
+    def test_one_mark_recall_question_is_acceptable(self):
+        item = question("q13", "NIST", marks=1)
+        self.assertEqual(assess_question_quality(item)["status"], "pass")
 
 
 if __name__ == "__main__":
